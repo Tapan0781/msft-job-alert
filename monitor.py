@@ -49,14 +49,24 @@ MAX_ALERTS_PER_RUN = int(os.getenv("MAX_ALERTS_PER_RUN", "20"))
 MAX_SEEN_IDS = 20000                                   # cap on state size
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (personal job alert script)",
-    "Accept": "application/json",
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"),
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://apply.careers.microsoft.com/careers?domain=microsoft.com",
 }
 
 
 # ----------------------------------------------------------------------------
 # Fetching
 # ----------------------------------------------------------------------------
+def fail(message):
+    """Print a clear error (shown as a red annotation on GitHub) and stop."""
+    print("ERROR: " + message)
+    print("::error::" + message.splitlines()[0])
+    sys.exit(1)
+
+
 def extract_positions(payload):
     """Find the list of jobs in the API response, wherever it is nested."""
     if isinstance(payload, list):
@@ -77,11 +87,25 @@ def fetch_page(start):
         if wait:
             print(f"  Rate limited, waiting {wait}s...")
             time.sleep(wait)
-        resp = requests.get(API_URL, params=params, headers=HEADERS, timeout=30)
+        try:
+            resp = requests.get(API_URL, params=params, headers=HEADERS, timeout=30)
+        except requests.RequestException as e:
+            fail(f"Could not reach the careers API: {e}")
         if resp.status_code == 429:
             continue
-        resp.raise_for_status()
-        return extract_positions(resp.json())
+        if resp.status_code != 200:
+            fail(f"Careers API returned HTTP {resp.status_code} for {resp.url}\n"
+                 f"First 500 characters of the response:\n{resp.text[:500]}")
+        try:
+            payload = resp.json()
+        except ValueError:
+            fail("Careers API did not return JSON (maybe a block page).\n"
+                 f"First 500 characters:\n{resp.text[:500]}")
+        positions = extract_positions(payload)
+        if start == 0 and not positions:
+            print("  Warning: API answered but no jobs were found in the response. "
+                  "Top-level keys: " + str(list(payload)[:10] if isinstance(payload, dict) else type(payload)))
+        return positions
     print("  Still rate limited after retries; skipping this run.")
     return None
 
