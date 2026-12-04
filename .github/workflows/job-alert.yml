@@ -1,0 +1,39 @@
+name: Microsoft job alert
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # every 15 minutes (GitHub may delay runs)
+  workflow_dispatch:          # lets you run it manually from the Actions tab
+
+permissions:
+  contents: write             # needed to save seen_jobs.json back to the repo
+
+concurrency:
+  group: msft-job-alert
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Check for new jobs
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TITLE_KEYWORDS: ${{ vars.TITLE_KEYWORDS }}
+        run: python monitor.py
+
+      - name: Save seen jobs
+        run: |
+          git config user.name "job-alert-bot"
+          git config user.email "job-alert-bot@users.noreply.github.com"
+          git add seen_jobs.json || true
+          git diff --staged --quiet || (git commit -m "Update seen jobs" && git push)
