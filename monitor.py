@@ -190,9 +190,39 @@ def main():
         print("Test notification sent.")
         return
 
+    if "--fake" in sys.argv:
+        # A made-up posting sent through the same formatting as a real alert.
+        fake = {
+            "id": "TEST",
+            "displayJobId": "TEST-0001",
+            "name": "[TEST] Data Scientist II",
+            "department": "Data Science",
+            "locations": ["United States, Washington, Redmond"],
+            "postedTs": int(time.time()),
+            "positionUrl": "/careers?domain=microsoft.com&sort_by=timestamp",
+        }
+        print(f"Fake job would {'pass' if matches_filter(fake) else 'NOT pass'} "
+              f"your TITLE_KEYWORDS filter (sent anyway for testing).")
+        notify(f"New: {fake['name']}", describe(fake), job_url(fake))
+        print("Fake job alert sent.")
+        return
+
     state = load_state()
     seen = set(str(i) for i in state["seen"])
     first_run = not state.get("initialized")
+
+    replay = "--replay" in sys.argv
+    if replay:
+        # End-to-end test: "forget" the 3 newest real jobs so this run finds
+        # them as new and alerts on them, exactly like genuine new postings.
+        if first_run:
+            print("Do one normal run first, then use replay.")
+            return
+        newest = fetch_page(0) or []
+        forget = {str(j.get("id")) for j in newest[:3]}
+        seen -= forget
+        state["seen"] = [i for i in state["seen"] if i not in forget]
+        print(f"Replay mode: treating {len(forget)} newest real jobs as new.")
 
     new_jobs, start = [], 0
     for page in range(MAX_PAGES):
@@ -227,7 +257,7 @@ def main():
                "You'll be alerted about new ones from now on.", priority=3)
         return
 
-    to_alert = [j for j in unique if matches_filter(j)]
+    to_alert = [j for j in unique if replay or matches_filter(j)]
     print(f"Found {len(unique)} new jobs, {len(to_alert)} match your filter.")
 
     for job in to_alert[:MAX_ALERTS_PER_RUN]:
