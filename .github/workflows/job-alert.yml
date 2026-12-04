@@ -1,10 +1,19 @@
-
 name: Microsoft job alert
 
 on:
   schedule:
     - cron: "*/15 * * * *"   # every 15 minutes (GitHub may delay runs)
   workflow_dispatch:          # lets you run it manually from the Actions tab
+    inputs:
+      mode:
+        description: "What to run"
+        type: choice
+        default: normal
+        options:
+          - normal   # regular check for new jobs
+          - test     # simple "it works" push
+          - fake     # one made-up job alert
+          - replay   # re-alert the 3 newest real jobs (full end-to-end test)
 
 permissions:
   contents: write             # needed to save seen_jobs.json back to the repo
@@ -30,7 +39,9 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           TITLE_KEYWORDS: ${{ vars.TITLE_KEYWORDS }}
-        run: python monitor.py
+          MODE: ${{ inputs.mode || 'normal' }}
+        run: |
+          if [ "$MODE" = "normal" ]; then python monitor.py; else python monitor.py --$MODE; fi
 
       - name: Save seen jobs
         run: |
